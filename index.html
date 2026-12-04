@@ -11,28 +11,12 @@
   <style>
     html, body { margin:0; height:100%; overflow:hidden; }
     iframe { border:0; width:100%; height:100%; display:block; }
-    #pasang { display:none; position:fixed; right:16px; bottom:16px;
-      padding:12px 18px; border:0; border-radius:24px;
-      background:#111; color:#fff; font-size:14px; cursor:pointer; }
   </style>
 </head>
 <body>
-  <iframe src="TEMPEL_URL_EXEC_DI_SINI" allow="clipboard-write; camera; microphone; fullscreen" allowfullscreen></iframe>
-  <button id="pasang">⬇ Pasang Aplikasi</button>
-
+  <iframe src="https://script.google.com/macros/s/AKfycbxUxA8oHiyTEALCv6Hk0gLY4jyd1ch1Ro63F3PlR0Yo/dev" allow="clipboard-write; camera; microphone; fullscreen" allowfullscreen></iframe>
   <script>
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
-    var tombol = document.getElementById('pasang');
-    var janji;
-    window.addEventListener('beforeinstallprompt', function (e) {
-      e.preventDefault();
-      janji = e;
-      tombol.style.display = 'block';
-    });
-    tombol.onclick = function () {
-      janji.prompt();
-      tombol.style.display = 'none';
-    };
   </script>
 </body>
 </html>

@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>WUMEI Management System</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon-192.png">
@@ -11,12 +11,125 @@
   <style>
     html, body { margin:0; height:100%; overflow:hidden; }
     iframe { border:0; width:100%; height:100%; display:block; }
+    #notif-bar {
+      position:fixed; left:12px; right:12px; bottom:calc(12px + env(safe-area-inset-bottom, 0px));
+      z-index:10; display:flex; align-items:center; gap:10px; padding:10px 12px;
+      background:#222; color:#fff; border-radius:12px; font:14px/1.3 system-ui, sans-serif;
+      box-shadow:0 4px 16px rgba(0,0,0,.3);
+    }
+    #notif-bar[hidden] { display:none; }
+    #notif-bar span { flex:1; }
+    #notif-btn { border:0; border-radius:8px; padding:8px 14px; font:inherit; font-weight:600; background:#fff; color:#222; }
+    #notif-btn[hidden] { display:none; }
   </style>
 </head>
 <body>
-  <iframe src="https://script.google.com/macros/s/AKfycbyxdTW1H582S8vIN4rpz-6sVO9b_ZcJJ3LAcDBHOYy-UT0aDDMftRJUQ-tLdoD6p0Kkcg/exec" allow="clipboard-write; camera; microphone; fullscreen" allowfullscreen></iframe>
+  <iframe id="app"
+    src="https://script.google.com/macros/s/AKfycbyxdTW1H582S8vIN4rpz-6sVO9b_ZcJJ3LAcDBHOYy-UT0aDDMftRJUQ-tLdoD6p0Kkcg/exec"
+    allow="clipboard-write; camera; microphone; fullscreen" allowfullscreen></iframe>
+
+  <div id="notif-bar" hidden>
+    <span id="notif-text"></span>
+    <button id="notif-btn" type="button">Aktifkan</button>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
   <script>
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+    // ====== ISI DARI FIREBASE CONSOLE ======
+    const FIREBASE_CONFIG = {
+      apiKey: 'ISI_API_KEY',
+      authDomain: 'ISI_PROJECT_ID.firebaseapp.com',
+      projectId: 'ISI_PROJECT_ID',
+      messagingSenderId: 'ISI_SENDER_ID',
+      appId: 'ISI_APP_ID'
+    };
+    const VAPID_KEY = 'ISI_VAPID_PUBLIC_KEY';
+    // =======================================
+
+    const configured = !String(FIREBASE_CONFIG.apiKey).startsWith('ISI_');
+    const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    const isStandalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+    const hasNotif = 'Notification' in window;
+
+    const bar = document.getElementById('notif-bar');
+    const barText = document.getElementById('notif-text');
+    const btn = document.getElementById('notif-btn');
+
+    let fcmToken = null;
+    let appWindow = null;   // window milik halaman Apps Script (frame paling dalam)
+    let appOrigin = null;
+
+    // ---- Service worker ----
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').then(() => {
+        if (hasNotif && Notification.permission === 'granted') fetchToken();
+      });
+    }
+
+    // ---- Banner izin notifikasi ----
+    function updateBar() {
+      if (!hasNotif) {
+        if (isIOS && !isStandalone) {
+          barText.textContent = 'Untuk notifikasi: ketuk Bagikan → Tambah ke Layar Utama, lalu buka dari ikon WUMEI.';
+          btn.hidden = true; bar.hidden = false;
+        } else { bar.hidden = true; }
+        return;
+      }
+      if (Notification.permission === 'default') {
+        barText.textContent = 'Aktifkan notifikasi untuk menerima pesan baru.';
+        btn.hidden = false; bar.hidden = false;
+      } else if (Notification.permission === 'denied') {
+        barText.textContent = 'Notifikasi diblokir. Aktifkan lewat Pengaturan → Notifikasi → WUMEI.';
+        btn.hidden = true; bar.hidden = false;
+      } else {
+        bar.hidden = true;
+      }
+    }
+    btn.addEventListener('click', async () => {
+      // requestPermission harus dipanggil dari tap pengguna, di halaman paling luar ini
+      const result = await Notification.requestPermission();
+      updateBar();
+      if (result === 'granted') fetchToken();
+    });
+    updateBar();
+
+    // ---- Token FCM ----
+    async function fetchToken() {
+      try {
+        if (!configured || Notification.permission !== 'granted') return;
+        if (!(await firebase.messaging.isSupported())) return;
+        const reg = await navigator.serviceWorker.ready;
+        if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+        fcmToken = await firebase.messaging().getToken({ vapidKey: VAPID_KEY, serviceWorkerRegistration: reg });
+        sendTokenToApp();
+      } catch (err) { console.error('FCM token gagal', err); }
+    }
+    function sendTokenToApp() {
+      if (appWindow && fcmToken) appWindow.postMessage({ type: 'wumei:token', token: fcmToken }, appOrigin);
+    }
+
+    // ---- Badge ----
+    function setBadge(n) {
+      n = Math.max(0, parseInt(n, 10) || 0);
+      try {
+        if (n > 0 && navigator.setAppBadge) navigator.setAppBadge(n);
+        else if (navigator.clearAppBadge) navigator.clearAppBadge();
+      } catch (e) {}
+    }
+
+    // ---- Jembatan dari halaman Apps Script ----
+    window.addEventListener('message', (e) => {
+      if (!/^https:\/\/([a-z0-9-]+\.)*(googleusercontent|google)\.com$/.test(e.origin)) return;
+      const m = e.data;
+      if (!m || typeof m !== 'object') return;
+      if (m.type === 'wumei:hello') {
+        appWindow = e.source; appOrigin = e.origin;
+        sendTokenToApp();
+      } else if (m.type === 'wumei:badge') {
+        setBadge(m.count);
+      }
+    });
   </script>
 </body>
 </html>

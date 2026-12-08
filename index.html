@@ -116,6 +116,12 @@
         if (n > 0 && navigator.setAppBadge) navigator.setAppBadge(n);
         else if (navigator.clearAppBadge) navigator.clearAppBadge();
       } catch (e) {}
+      if (n === 0 && navigator.serviceWorker) {
+        navigator.serviceWorker.ready
+          .then((r) => r.getNotifications())
+          .then((l) => l.forEach((x) => x.close()))
+          .catch(() => {});
+      }
     }
 
     // ---- Jembatan dari halaman Apps Script ----
@@ -128,6 +134,20 @@
         sendTokenToApp();
       } else if (m.type === 'wumei:badge') {
         setBadge(m.count);
+      } else if (m.type === 'wumei:store-get') {
+        // Kirim kembali data "ingat saya" yang disimpan di halaman ini (tahan lama di iPhone)
+        const out = {};
+        try {
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k.indexOf('wmx:') === 0) out[k.slice(4)] = localStorage.getItem(k);
+          }
+        } catch (x) {}
+        e.source.postMessage({ type: 'wumei:store-data', data: out }, e.origin);
+      } else if (m.type === 'wumei:store-set' && /^wumei_[a-z0-9_]{1,40}$/.test(m.key || '')) {
+        try { localStorage.setItem('wmx:' + m.key, String(m.value).slice(0, 2000)); } catch (x) {}
+      } else if (m.type === 'wumei:store-del' && /^wumei_[a-z0-9_]{1,40}$/.test(m.key || '')) {
+        try { localStorage.removeItem('wmx:' + m.key); } catch (x) {}
       }
     });
   </script>

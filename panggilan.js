@@ -105,6 +105,7 @@
       return pc.createOffer().then(function (o) { return pc.setLocalDescription(o); }).then(function () {
         if (cl !== c) return;
         sinyal(lawan, 'offer', { type: pc.localDescription.type, sdp: pc.localDescription.sdp }, c.sesi, c.video);
+        catatan(lawan, (c.video ? '🎥 Panggilan video' : '📞 Panggilan suara') + ' masuk. Buka WUMEI untuk menjawab.');
         c.tmr = setTimeout(function () { if (cl === c && c.status === 'memanggil') akhiri('tidakTerjawab'); }, 45000);
       });
     }).catch(function (e) {

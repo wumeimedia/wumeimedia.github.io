@@ -95,19 +95,27 @@
     updateBar();
 
     // ---- Token FCM ----
+    function dbg(t){
+  let e=document.getElementById('dbg');
+  if(!e){e=document.createElement('div');e.id='dbg';
+    e.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99999;background:#000;color:#0f0;font:12px monospace;padding:6px;white-space:pre-wrap';
+    document.body.appendChild(e);}
+  e.textContent+=t+'\n';
+}
     async function fetchToken() {
-      try {
-        if (!configured || Notification.permission !== 'granted') return;
-        if (!(await firebase.messaging.isSupported())) return;
-        const reg = await navigator.serviceWorker.ready;
-        if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
-        fcmToken = await firebase.messaging().getToken({ vapidKey: VAPID_KEY, serviceWorkerRegistration: reg });
-        sendTokenToApp();
-      } catch (err) { console.error('FCM token gagal', err); }
-    }
-    function sendTokenToApp() {
-      if (appWindow && fcmToken) appWindow.postMessage({ type: 'wumei:token', token: fcmToken }, appOrigin);
-    }
+  try {
+    dbg('izin=' + (typeof Notification!=='undefined' ? Notification.permission : 'TIDAK ADA') + ' configured=' + configured);
+    if (!configured || Notification.permission !== 'granted') return;
+    const ok = await firebase.messaging.isSupported();
+    dbg('supported=' + ok);
+    if (!ok) return;
+    const reg = await navigator.serviceWorker.ready;
+    if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+    fcmToken = await firebase.messaging().getToken({ vapidKey: VAPID_KEY, serviceWorkerRegistration: reg });
+    dbg('token ...' + String(fcmToken).slice(-8));
+    sendTokenToApp();
+  } catch (err) { dbg('ERR ' + err); console.error('FCM token gagal', err); }
+}
 
     // ---- Badge ----
     function setBadge(n) {

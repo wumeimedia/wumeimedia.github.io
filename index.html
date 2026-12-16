@@ -116,7 +116,9 @@
     sendTokenToApp();
   } catch (err) { dbg('ERR ' + err); console.error('FCM token gagal', err); }
 }
-
+function sendTokenToApp() {
+  if (appWindow && fcmToken) appWindow.postMessage({ type: 'wumei:token', token: fcmToken }, appOrigin);
+}
     // ---- Badge ----
     function setBadge(n) {
       n = Math.max(0, parseInt(n, 10) || 0);

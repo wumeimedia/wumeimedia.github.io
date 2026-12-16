@@ -32,7 +32,8 @@
     <span id="notif-text"></span>
     <button id="notif-btn" type="button">Aktifkan</button>
   </div>
-<script src="panggilan.js"></script>
+
+  <script src="panggilan.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
   <script>
@@ -47,6 +48,9 @@
     const VAPID_KEY = 'BP0AkxuprzXIyUSfd110fu0I2LXSmu6_NJI6aRY3g4pCQXBFhYa5MuMRIl0EfHfLYNk_gujmP9SET_uViTwrV1g';
     // =======================================
 
+    // Kotak hijau diagnosa di atas layar. Setelah notifikasi beres, ubah menjadi false.
+    const DEBUG = true;
+
     const configured = !String(FIREBASE_CONFIG.apiKey).startsWith('ISI_');
     const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
     const isStandalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
@@ -60,11 +64,25 @@
     let appWindow = null;   // window milik halaman Apps Script (frame paling dalam)
     let appOrigin = null;
 
+    // ---- Diagnosa ----
+    function dbg(t) {
+      if (!DEBUG) return;
+      let e = document.getElementById('dbg');
+      if (!e) {
+        e = document.createElement('div');
+        e.id = 'dbg';
+        e.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99999;background:#000;color:#0f0;font:12px monospace;padding:6px;white-space:pre-wrap;pointer-events:none';
+        document.body.appendChild(e);
+      }
+      e.textContent += t + '\n';
+    }
+    dbg('index v3');
+
     // ---- Service worker ----
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('sw.js').then(() => {
         if (hasNotif && Notification.permission === 'granted') fetchToken();
-      });
+      }).catch((err) => dbg('SW ERR ' + err));
     }
 
     // ---- Banner izin notifikasi ----
@@ -95,30 +113,30 @@
     updateBar();
 
     // ---- Token FCM ----
-    function dbg(t){
-  let e=document.getElementById('dbg');
-  if(!e){e=document.createElement('div');e.id='dbg';
-    e.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99999;background:#000;color:#0f0;font:12px monospace;padding:6px;white-space:pre-wrap';
-    document.body.appendChild(e);}
-  e.textContent+=t+'\n';
-}
     async function fetchToken() {
-  try {
-    dbg('izin=' + (typeof Notification!=='undefined' ? Notification.permission : 'TIDAK ADA') + ' configured=' + configured);
-    if (!configured || Notification.permission !== 'granted') return;
-    const ok = await firebase.messaging.isSupported();
-    dbg('supported=' + ok);
-    if (!ok) return;
-    const reg = await navigator.serviceWorker.ready;
-    if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
-    fcmToken = await firebase.messaging().getToken({ vapidKey: VAPID_KEY, serviceWorkerRegistration: reg });
-    dbg('token ...' + String(fcmToken).slice(-8));
-    sendTokenToApp();
-  } catch (err) { dbg('ERR ' + err); console.error('FCM token gagal', err); }
-}
-function sendTokenToApp() {
-  if (appWindow && fcmToken) appWindow.postMessage({ type: 'wumei:token', token: fcmToken }, appOrigin);
-}
+      try {
+        dbg('izin=' + (hasNotif ? Notification.permission : 'TIDAK ADA') + ' configured=' + configured);
+        if (!configured || !hasNotif || Notification.permission !== 'granted') return;
+        const ok = await firebase.messaging.isSupported();
+        dbg('supported=' + ok);
+        if (!ok) return;
+        const reg = await navigator.serviceWorker.ready;
+        if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+        fcmToken = await firebase.messaging().getToken({ vapidKey: VAPID_KEY, serviceWorkerRegistration: reg });
+        dbg('token ...' + String(fcmToken).slice(-8));
+        sendTokenToApp();
+      } catch (err) {
+        dbg('ERR ' + err);
+        console.error('FCM token gagal', err);
+      }
+    }
+    function sendTokenToApp() {
+      if (appWindow && fcmToken) {
+        appWindow.postMessage({ type: 'wumei:token', token: fcmToken }, appOrigin);
+        dbg('token dikirim ke aplikasi');
+      }
+    }
+
     // ---- Badge ----
     function setBadge(n) {
       n = Math.max(0, parseInt(n, 10) || 0);
@@ -150,6 +168,7 @@ function sendTokenToApp() {
       if (!m || typeof m !== 'object') return;
       if (m.type === 'wumei:hello') {
         appWindow = e.source; appOrigin = e.origin;
+        dbg('hello dari aplikasi');
         sendTokenToApp();
       } else if (m.type === 'wumei:badge') {
         setBadge(m.count);

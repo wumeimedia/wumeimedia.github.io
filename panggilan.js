@@ -106,6 +106,7 @@
         if (cl !== c) return;
         sinyal(lawan, 'offer', { type: pc.localDescription.type, sdp: pc.localDescription.sdp }, c.sesi, c.video);
         catatan(lawan, (c.video ? '🎥 Panggilan video' : '📞 Panggilan suara') + ' masuk. Buka WUMEI untuk menjawab.');
+        nada(true, 'keluar');
         c.tmr = setTimeout(function () { if (cl === c && c.status === 'memanggil') akhiri('tidakTerjawab'); }, 45000);
       });
     }).catch(function (e) {
@@ -119,7 +120,7 @@
       if (Date.now() - new Date(r.dibuat_pada).getTime() > 60000) return;
       if (cl) { if (cl.sesi !== r.sesi) sinyal(r.dari, 'busy', null, r.sesi, r.video); return; }
       var c = cl = { sesi: r.sesi, lawan: r.dari, nama: nama || r.dari, video: !!r.video, arah: 'masuk', status: 'berdering', offer: r.data, ice: [] };
-      layar(); gambarLapis(); nada(true);
+      layar(); gambarLapis(); nada(true, 'masuk');
       c.tmr = setTimeout(function () { if (cl === c && c.status === 'berdering') akhiri('tidakDijawab', true); }, 45000);
       return;
     }
@@ -127,7 +128,7 @@
     var c2 = cl;
     if (r.jenis === 'answer') {
       if (c2.arah !== 'keluar' || !c2.pc || c2.pc.remoteDescription) return;
-      clearTimeout(c2.tmr); c2.status = 'menyambung'; gambarLapis();
+      nada(false); clearTimeout(c2.tmr); c2.status = 'menyambung'; gambarLapis();
       c2.pc.setRemoteDescription(r.data).then(function () { kosongkanIce(c2); }).catch(function () { akhiri('gagal'); });
     } else if (r.jenis === 'ice') {
       if (c2.pc && c2.pc.remoteDescription) c2.pc.addIceCandidate(r.data).catch(noop); else c2.ice.push(r.data);
@@ -202,23 +203,55 @@
   }
 
   /* ---------- nada dering ---------- */
-  function nada(on) {
-    clearInterval(nadaT); nadaT = 0;
-    if (!on) { try { navigator.vibrate && navigator.vibrate(0); } catch (e) {} return; }
-    function bunyi() {
-      try {
-        ac = ac || new (window.AudioContext || window.webkitAudioContext)();
-        if (ac.state === 'suspended') ac.resume();
-        [0, 0.38].forEach(function (dt, i) {
-          var o = ac.createOscillator(), g = ac.createGain();
-          o.type = 'sine'; o.frequency.value = i ? 520 : 440; g.gain.value = 0.07;
-          o.connect(g); g.connect(ac.destination);
-          o.start(ac.currentTime + dt); o.stop(ac.currentTime + dt + 0.3);
-        });
-      } catch (e) {}
-      try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch (e) {}
+  function bunyikan(ac, mode) {
+    var t = ac.currentTime;
+    function not(f, mulai, lama, kuat) {
+      var o = ac.createOscillator(), g = ac.createGain();
+      o.type = mode === 'masuk' ? 'triangle' : 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0, t + mulai); g.gain.linearRampToValueAtTime(kuat, t + mulai + 0.02);
+      g.gain.setValueAtTime(kuat, t + mulai + lama - 0.04); g.gain.linearRampToValueAtTime(0, t + mulai + lama);
+      o.connect(g); g.connect(ac.destination); o.start(t + mulai); o.stop(t + mulai + lama);
     }
-    bunyi(); nadaT = setInterval(bunyi, 2400);
+    if (mode === 'masuk') [0, 0.8].forEach(function (d) { not(880, d, 0.16, 0.6); not(1109, d + 0.18, 0.16, 0.6); not(1319, d + 0.36, 0.3, 0.6); });
+    else not(425, 0, 1, 0.18);
+  }
+  var URL_NADA = 'https://wumeimedia.github.io/nada-dering.mp3', rekaman = null, memuat = null;
+  function muatRekaman(ac) {
+    if (!memuat) memuat = fetch(URL_NADA).then(function (r) { if (!r.ok) throw new Error('nada'); return r.arrayBuffer(); })
+      .then(function (b) { return new Promise(function (ok, gagal) { ac.decodeAudioData(b, ok, gagal); }); })
+      .then(function (x) { rekaman = x; }).catch(function () { memuat = null; });
+    return memuat;
+  }
+  /* mulai berbunyi; hasilnya fungsi untuk menghentikan. Bila rekaman gagal dimuat, dipakai nada buatan. */
+  function mulaiNada(ac, mode) {
+    var t = 0, src = null, henti = false;
+    function putar() { src = ac.createBufferSource(); src.buffer = rekaman; src.loop = true; src.connect(ac.destination); src.start(); }
+    if (mode === 'masuk' && rekaman) putar();
+    else {
+      bunyikan(ac, mode);
+      t = setInterval(function () { bunyikan(ac, mode); }, mode === 'masuk' ? 2600 : 4000);
+      if (mode === 'masuk') muatRekaman(ac).then(function () { if (!henti && rekaman) { clearInterval(t); putar(); } });
+    }
+    return function () { henti = true; clearInterval(t); try { if (src) src.stop(); } catch (e) {} };
+  }
+  var diApp = false, nyala = false, hentikan = null;
+  function diam() { if (hentikan) { hentikan(); hentikan = null; } }
+  function siapAudio() {
+    try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); muatRekaman(ac); } catch (e) {}
+  }
+  document.addEventListener('pointerdown', siapAudio, true);
+  function nada(on, mode) {
+    clearInterval(nadaT); clearTimeout(nadaT); nadaT = 0; diApp = false; diam();
+    if (on || nyala) keApp({ type: 'wumei:call-ring', on: !!on, mode: mode || 'masuk' });
+    nyala = !!on;
+    if (!on) { try { navigator.vibrate && navigator.vibrate(0); } catch (e) {} return; }
+    var masukan = (mode || 'masuk') === 'masuk';
+    function bunyi() {
+      if (!diApp && !hentikan) { siapAudio(); try { if (ac && ac.state === 'running') hentikan = mulaiNada(ac, mode || 'masuk'); } catch (e) {} }
+      if (masukan) try { navigator.vibrate && navigator.vibrate([400, 200, 400, 200, 400]); } catch (e) {}
+    }
+    /* beri waktu aplikasi menjawab, agar tidak berbunyi dobel */
+    nadaT = setTimeout(function () { bunyi(); nadaT = setInterval(bunyi, masukan ? 2600 : 4000); }, 400);
   }
 
   /* ---------- layar panggilan ---------- */
@@ -328,6 +361,7 @@
       return;
     }
     if (e.source !== app) return;
+    if (m.type === 'wumei:call-ring-ok') { diApp = true; diam(); return; }
     if (m.type === 'wumei:call-start') panggil(String(m.lawan), String(m.nama || m.lawan), !!m.video);
     else if (m.type === 'wumei:call-signal') masuk(m.row, m.nama);
     else if (m.type === 'wumei:call-fail') { if (cl && cl.sesi === m.sesi) akhiri('gagal'); }
